@@ -30,6 +30,8 @@ validate_site_dir "$SITE" "staged site"
 STAGED_SHA=$(sha256sum -b "$SITE/$INST/PantryChef-v$V.apk" | awk '{print tolower($1)}')
 [ "$(awk '{print tolower($1)}' "$SITE/$INST/PantryChef-v$V.apk.sha256" 2>/dev/null)" = "$STAGED_SHA" ] || { echo "staged APK sha256 sidecar missing or does not match; NOT publishing" >&2; exit 1; }
 [ "$(jq -r '.sha256 // empty' "$SITE/$UPD/version.json" | tr A-F a-f)" = "$STAGED_SHA" ] || { echo "version.json sha256 missing or does not match the staged APK; NOT publishing" >&2; exit 1; }
+# release gate (Review & Release): needs a sign-off for this exact APK. Do not remove or bypass. (Carried over from the old untracked /workspace/pantry-chef/publish.sh when that tree was archived.)
+if [ "$DRY" != 1 ]; then G=/workspace/releases/tools/release-gate.sh; [ -x "$G" ] && bash "$G" pantry-chef "$V" "$SITE/$INST/PantryChef-v$V.apk" || { echo "Release gate did not pass; NOT publishing. Tell Review & Release." >&2; exit 1; }; fi
 KEYVAL="${HERENOW_API_KEY:-$(cat "$HOME/.herenow/credentials" 2>/dev/null || true)}"
 if [ -n "$KEYVAL" ] && grep -rqF -- "$KEYVAL" "$SITE"; then echo "API key in site files; NOT publishing" >&2; exit 1; fi
 if grep -rqF -- "$(jq -r .keystorePassword $CFG)" "$SITE"; then echo "keystore password in site files; NOT publishing" >&2; exit 1; fi
