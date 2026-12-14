@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, BackHandler, AppState, ActivityIndicator, ToastAndroid, Keyboard } from 'react-native';
+import { View, Text, Pressable, StyleSheet, BackHandler, AppState, ActivityIndicator, ToastAndroid, Keyboard, Alert } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar, setStatusBarHidden, setStatusBarStyle } from 'expo-status-bar';
 import type { DB, Item, RecipeDetail } from './src/types';
@@ -12,7 +12,7 @@ import ImportReview from './src/screens/ImportReview';
 import Shopping from './src/screens/Shopping';
 import { loadDB, saveDB, flushDB } from './src/store';
 import { deletePhoto } from './src/photos';
-import { checkForUpdate, dismiss, dismissed, openDownload, UpdateInfo } from './src/update';
+import { checkForUpdate, dismiss, dismissed, downloadAndInstall, UpdateInfo } from './src/update';
 import { C } from './src/theme';
 import Pantry from './src/screens/Pantry';
 import ItemEditor from './src/screens/ItemEditor';
@@ -45,6 +45,14 @@ export default function App() {
   const [editing, setEditing] = useState<Item | null | 'new'>(null);
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null);
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const [updBusy, setUpdBusy] = useState<string | null>(null);
+  const installUpdate = async (u: UpdateInfo) => {
+    if (updBusy) return;
+    setUpdBusy('Downloading…');
+    const r = await downloadAndInstall(u, p => setUpdBusy(p === 'downloading' ? 'Downloading…' : 'Verifying…'));
+    setUpdBusy(null);
+    if (!r.ok) Alert.alert('Update', r.message);
+  };
   const [bulk, setBulk] = useState<'receipt' | 'barcode' | 'label' | null>(null);
   const [cooking, setCooking] = useState(false);
   const [logging, setLogging] = useState<null | 'text' | 'scan'>(null);
@@ -144,7 +152,7 @@ export default function App() {
           <View style={s.upd}>
             <Text style={s.updT}>🎉 Pantry Chef {upd.versionName} is available</Text>
             <View style={{ flexDirection: 'row' }}>
-              <Pressable onPress={() => openDownload(upd)} hitSlop={6}><Text style={s.updB}>Download</Text></Pressable>
+              <Pressable onPress={() => installUpdate(upd)} disabled={!!updBusy} hitSlop={6}><Text style={s.updB}>{updBusy ?? 'Download'}</Text></Pressable>
               <Pressable onPress={() => { dismiss(upd.versionCode); setUpd(null); }} hitSlop={6}><Text style={[s.updB, { color: '#d6eadf', marginLeft: 16 }]}>Later</Text></Pressable>
             </View>
           </View>

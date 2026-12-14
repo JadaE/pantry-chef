@@ -27,6 +27,9 @@ printf 'User-agent: *\nDisallow: /\n' > $SITE/robots.txt
 validate_site_dir "$SITE" "staged site"
 [ "$(jq -r .versionCode "$SITE/$UPD/version.json")" = "$VC" ] || { echo "staged version.json does not point at v$V; NOT publishing" >&2; exit 1; }
 [ -f "$SITE/$INST/PantryChef-v$V.apk" ] || { echo "staged APK missing; NOT publishing" >&2; exit 1; }
+STAGED_SHA=$(sha256sum -b "$SITE/$INST/PantryChef-v$V.apk" | awk '{print tolower($1)}')
+[ "$(awk '{print tolower($1)}' "$SITE/$INST/PantryChef-v$V.apk.sha256" 2>/dev/null)" = "$STAGED_SHA" ] || { echo "staged APK sha256 sidecar missing or does not match; NOT publishing" >&2; exit 1; }
+[ "$(jq -r '.sha256 // empty' "$SITE/$UPD/version.json" | tr A-F a-f)" = "$STAGED_SHA" ] || { echo "version.json sha256 missing or does not match the staged APK; NOT publishing" >&2; exit 1; }
 KEYVAL="${HERENOW_API_KEY:-$(cat "$HOME/.herenow/credentials" 2>/dev/null || true)}"
 if [ -n "$KEYVAL" ] && grep -rqF -- "$KEYVAL" "$SITE"; then echo "API key in site files; NOT publishing" >&2; exit 1; fi
 if grep -rqF -- "$(jq -r .keystorePassword $CFG)" "$SITE"; then echo "keystore password in site files; NOT publishing" >&2; exit 1; fi

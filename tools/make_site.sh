@@ -15,7 +15,10 @@ V=$(node -e "console.log(require('$D/app/app.json').expo.version)"); VC=$(node -
 APK=PantryChef-v$V.apk; [ -f $D/dist/$APK ] || { echo "dist/$APK not found: run build-apk.sh first" >&2; exit 1; }
 bash $D/tools/apk-leak-check.sh $D/dist/$APK "$CFG" || { echo "APK leaks private config; NOT staging" >&2; exit 1; }
 mkdir -p $SITE/$INST $SITE/$UPD; cp $D/dist/$APK $SITE/$INST/
-SHA=$(sha256sum $D/dist/$APK | cut -c1-16); SIZE=$(du -m $D/dist/$APK | cut -f1)
+FULLSHA=$(sha256sum -b $D/dist/$APK | awk '{print tolower($1)}'); SHA=${FULLSHA:0:16}; SIZE=$(du -m $D/dist/$APK | cut -f1)
+# v0.0.9: sidecar next to the APK (sha256sum format); the one built into dist/ must agree with the APK being staged
+[ ! -f $D/dist/$APK.sha256 ] || [ "$(awk '{print tolower($1)}' $D/dist/$APK.sha256)" = "$FULLSHA" ] || { echo "dist/$APK.sha256 does not match the APK; NOT staging" >&2; exit 1; }
+printf '%s  %s\n' "$FULLSHA" "$APK" > $SITE/$INST/$APK.sha256
 OLDER=""; for f in $(ls $SITE/$INST/PantryChef-v*.apk 2>/dev/null | sort -V); do n=$(basename $f); [ "$n" = "$APK" ] || OLDER+="<a href=\"$n\">$n</a> "; done
 SHOTS=""; if ls $D/screens/site/*.png >/dev/null 2>&1; then mkdir -p $SITE/$INST/shots; cp $D/screens/site/*.png $SITE/$INST/shots/; for f in $SITE/$INST/shots/*.png; do n=$(basename $f); SHOTS+="<a href=\"shots/$n\"><img loading=lazy src=\"shots/$n\" alt=\"\"></a>"; done; fi
 cat > $SITE/$INST/index.html <<H
@@ -40,8 +43,8 @@ ${NOTES:+<div class="card"><b>New in v$V:</b> $NOTES</div>}
 <div class="card"><b>Privacy:</b> your items, photos and notes stay on the phone. No account. Receipts are read on the phone (offline text recognition). The app only goes online to fetch recipe ideas from TheMealDB (only ingredient names are sent), to look up scanned barcodes on Open Food Facts (only the barcode number is sent) and to check this site for updates.</div>
 ${SHOTS:+<div class="card"><b>Screens</b><div class="grid" style="margin-top:8px">$SHOTS</div></div>}
 ${OLDER:+<p class="small">Older versions: $OLDER</p>}
-<p class="small">Android 7+ · package com.pantrychef.app · v$V (build $VC) · SHA-256 starts $SHA · built $(TZ=America/Chicago date '+%a %b %-d, %-I:%M %p CT')</p>
+<p class="small">Android 7+ · package com.pantrychef.app · v$V (build $VC) · SHA-256 $FULLSHA · built $(TZ=America/Chicago date '+%a %b %-d, %-I:%M %p CT')</p>
 </main></body></html>
 H
-jq -n --argjson vc "$VC" --arg v "$V" --arg url "https://$SLUG.here.now/$INST/$APK" --arg notes "${NOTES:-}" '{versionCode:$vc,versionName:$v,apkUrl:$url,notes:$notes}' > $SITE/$UPD/version.json
+jq -n --argjson vc "$VC" --arg v "$V" --arg url "https://$SLUG.here.now/$INST/$APK" --arg notes "${NOTES:-}" --arg sha "$FULLSHA" '{versionCode:$vc,versionName:$v,apkUrl:$url,notes:$notes,sha256:$sha}' > $SITE/$UPD/version.json
 jq "del(.apkUrl)" $SITE/$UPD/version.json; echo "staged $V into $SITE"

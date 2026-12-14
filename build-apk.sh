@@ -55,6 +55,11 @@ echo "$BADGE" | grep -q "versionCode='${AJ##*:}' versionName='${AJ%%:*}'" || { e
 # Leak check BEFORE the APK goes to dist/: no keystore password / install path / neverPublishTo slug anywhere inside it.
 bash $ROOT/tools/apk-leak-check.sh "$PWD/$OUT" "$CFG" || { echo "APK contains private config; NOT copying to dist/" >&2; rm -f "$OUT"; exit 1; }
 mkdir -p $ROOT/dist && cp $OUT $ROOT/dist/PantryChef-v$V.apk
+# v0.0.9: publish the APK's SHA-256 with every release (the app refuses an update that has none). Sidecar in sha256sum format next to the APK,
+# plus the exact line to put in the GitHub Release body. Both are re-checked against the APK by tools/make_site.sh and publish.sh.
+( cd $ROOT/dist && sha256sum -b PantryChef-v$V.apk | awk '{print tolower($1) "  " "PantryChef-v'$V'.apk"}' > PantryChef-v$V.apk.sha256 )
+echo "sha256: $(awk '{print $1}' $ROOT/dist/PantryChef-v$V.apk.sha256)" > $ROOT/dist/PantryChef-v$V.release-body-line.txt
+echo "Release body line (paste under 'versionCode: ${AJ##*:}'):"; cat $ROOT/dist/PantryChef-v$V.release-body-line.txt
 $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs $ROOT/dist/PantryChef-v$V.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
 ls -la $ROOT/dist
 echo BUILD_OK

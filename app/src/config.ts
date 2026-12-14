@@ -10,3 +10,9 @@ export const UPDATE_REPO_ID = 1435278186;
 export const UPDATE_URL = `https://api.github.com/repositories/${UPDATE_REPO_ID}/releases/latest`;
 /** A download link must be a release asset of a repo named pantry-chef on github.com (it comes from the API answer above). */
 export const DOWNLOAD_RE = /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/pantry-chef\/releases\/download\/[^?#\s]+\.apk$/i;
+/** The optional checksum file next to the APK ("<apk name>.sha256"): same repo, same release download path. */
+export const SHA256_RE = /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/pantry-chef\/releases\/download\/[^?#\s]+\.apk\.sha256$/i;
+/** An update is only handed to Android's installer if the downloaded APK is this package and signed by this release certificate.
+ *  The SHA-256 of the public signing certificate (it is visible in every release APK; it is not the key). Changing the signing key means shipping a new pin first. */
+export const APP_PACKAGE = 'com.pantrychef.app';
+export const SIGNER_SHA256_PINS = ['6591001c521a483599d8bc08f21459a5800ab222de689ddd305ceb1435d5b920'];
