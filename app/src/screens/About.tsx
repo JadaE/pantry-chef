@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Switch, Alert } from 'react-native';
 import type { DB } from '../types';
 import { VERSION_NAME, VERSION_CODE } from '../version';
-import { checkForUpdate, openDownload, UpdateInfo } from '../update';
+import { checkForUpdate, downloadAndInstall, UpdateInfo } from '../update';
 import { clearCaches } from '../store';
 import { estimateExpiry } from '../groceries';
 import { todayISO, isValidISO } from '../logic';
@@ -16,13 +16,21 @@ export default function About({ db, update, onUpdateFound }: { db: DB; update: (
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [found, setFound] = useState<UpdateInfo | null>(null);
+  const [dl, setDl] = useState<string | null>(null);
+  const install = async (u: UpdateInfo) => {
+    if (dl) return;
+    setDl('Downloading…'); setMsg(null);
+    const r = await downloadAndInstall(u, p => setDl(p === 'downloading' ? 'Downloading…' : 'Verifying…'));
+    setDl(null);
+    if (!r.ok) setMsg(r.message);
+  };
   const [timeOpen, setTimeOpen] = useState(false);
   const check = async () => {
     setBusy(true); setMsg(null);
     try {
       const r = await checkForUpdate(true);
       setFound(r.info); onUpdateFound(r.info);
-      setMsg(r.info ? `Version ${r.info.versionName} is available.` : `You're up to date (latest is ${r.latest?.versionName ?? VERSION_NAME}).`);
+      setMsg(r.info ? `Version ${r.info.versionName} is available.` : r.unverified ? "The latest release couldn't be verified. Try again later." : `You're up to date (latest is ${r.latest?.versionName ?? VERSION_NAME}).`);
     } catch { setMsg("Couldn't check right now. Check your internet connection and try again."); }
     finally { setBusy(false); }
   };
@@ -37,8 +45,8 @@ export default function About({ db, update, onUpdateFound }: { db: DB; update: (
         {msg && <Text style={s.msg}>{msg}</Text>}
         {found && <>
           {found.notes ? <Text style={s.notes}>{found.notes}</Text> : null}
-          <Btn label={`Download v${found.versionName}`} kind="soft" onPress={() => openDownload(found)} style={{ marginTop: 10, alignSelf: 'stretch' }} />
-          <Text style={s.small}>Opens the download in your browser. Install it over this app (don't uninstall first) and your pantry stays.</Text>
+          <Btn label={dl ?? `Download v${found.versionName}`} kind="soft" disabled={!!dl} onPress={() => install(found)} style={{ marginTop: 10, alignSelf: 'stretch' }} />
+          <Text style={s.small}>The app downloads the update, checks it against the published checksum and its signature, then opens Android's installer. Install it over this app (don't uninstall first) and your pantry stays. If Android asks, allow Pantry Chef to install updates.</Text>
         </>}
       </Card>
 
@@ -93,7 +101,7 @@ export default function About({ db, update, onUpdateFound }: { db: DB; update: (
       <Label>Privacy</Label>
       <Card>
         <Text style={s.body}>Your pantry, photos and notes stay on this phone. No account, no ads, no tracking.</Text>
-        <Text style={s.body}>The app only goes online to fetch recipe ideas from TheMealDB (free public recipe database; only ingredient names are sent), to look up scanned barcodes on Open Food Facts (free, open product database; only the barcode number is sent) and to check the app's public GitHub releases page for a newer version (a plain request; nothing about you is sent).</Text>
+        <Text style={s.body}>The app only goes online to fetch recipe ideas from TheMealDB (free public recipe database; only ingredient names are sent), to look up scanned barcodes on Open Food Facts (free, open product database; only the barcode number is sent) and to check the app's public GitHub releases page for a newer version and download it (a plain request; nothing about you is sent).</Text>
         <Text style={s.body}>Receipt, nutrition label and ingredients photos are read entirely on the phone (Google ML Kit text recognition, offline). Those photos are never sent anywhere and are not added to your pantry; only the text that was read is kept on the item.</Text>
         <Text style={s.body}>Food you log (what, how much, when, for whom) is stored only on this phone. The microphone listens only after you tap the mic, until you tap it again or recognition ends. Speech is recognized on the phone itself (Android's offline recognizer): no audio is recorded or sent anywhere, and there is no cloud speech service or account. If your phone can't do that, the mic button is hidden.</Text>
       </Card>
