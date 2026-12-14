@@ -8,7 +8,7 @@ let n = 0; const t = (name: string, f: () => void) => { f(); n++; };
 const ta = async (name: string, f: () => Promise<void>) => { await f(); n++; };
 const H = 'a'.repeat(64), H2 = 'b'.repeat(64);
 const dl = (v: string) => DOWNLOAD_PREFIX + 'v' + v + '/PantryChef-v' + v + '.apk';
-const rel = (o: any = {}) => ({ tag_name: 'v0.0.8', draft: false, prerelease: false, body: 'Faster scanner\nsha256: ' + H, assets: [{ name: 'PantryChef-v0.0.8.apk', browser_download_url: dl('0.0.8') }], ...o });
+const rel = (o: any = {}) => ({ tag_name: 'v0.0.8', html_url: 'https://github.com/Example-Owner/pantry-chef/releases/tag/v0.0.8', draft: false, prerelease: false, body: 'Faster scanner\nsha256: ' + H, assets: [{ name: 'PantryChef-v0.0.8.apk', browser_download_url: dl('0.0.8') }], ...o });
 const P = (o: any = {}) => parseRelease(rel(o), DOWNLOAD_RE, SHA256_RE);
 const U = (o: any = {}, side: string | null = null) => { const p = P(o); return p && resolveRelease(p, side); };
 t('codeFromName', () => { assert.equal(codeFromName('v0.0.7'), 7); assert.equal(codeFromName('0.1.2'), 102); assert.equal(codeFromName('1.0.0'), 10000); assert.equal(codeFromName('v0.0.7-beta'), null); assert.equal(codeFromName(''), null); });
@@ -74,6 +74,46 @@ t('config: SHA256_RE accepts this repo sidecar only; pins look like sha256', () 
   assert.equal(APP_PACKAGE, 'com.pantrychef.app'); assert.ok(SIGNER_SHA256_PINS.length >= 1 && SIGNER_SHA256_PINS.every(p => /^[0-9a-f]{64}$/.test(p)));
 });
 
+// ---- URL allow-list (Security Lead round 1, M1): no traversal, no '%', no dot-only segment, owner pinned to the release's html_url ----
+const GH = 'https://github.com/';
+const bad = (path: string, owner = 'Example-Owner') => GH + owner + '/pantry-chef/releases/download/' + path;
+t('DOWNLOAD_RE: normal release asset accepted; traversal, encodings, dot segments, backslash, query, other paths rejected', () => {
+  assert.ok(DOWNLOAD_RE.test(dl('0.0.8')));
+  for (const u of [
+    bad('v0.0.9/../../../../evil/x/raw/main/a.apk'), bad('v1/%2e%2e/a.apk'), bad('v1/%2E%2E/a.apk'), bad('v1/..%2Fa.apk'), bad('v1/%2F/a.apk'), bad('v1/%2f/a.apk'),
+    bad('../a.apk'), bad('v1/..'), bad('./a.apk'), bad('v1/.apk'), bad('v1/...apk'), bad('v1/a\\b.apk'), bad('v1/a.apk?x=1'), bad('v1/a.apk#x'), bad('v1/a.apk\n'),
+    bad('v1/a.APK'), bad('v1/sub/a.apk'), bad('v1/a.apk.sha256'), 'https://evil.example/Example-Owner/pantry-chef/releases/download/v1/a.apk',
+    'http://github.com/Example-Owner/pantry-chef/releases/download/v1/a.apk', GH + 'Example-Owner/other/releases/download/v1/a.apk', ' ' + dl('0.0.8'),
+  ]) assert.ok(!DOWNLOAD_RE.test(u), u);
+});
+t('SHA256_RE: same rules for the sidecar', () => {
+  assert.ok(SHA256_RE.test(dl('0.0.8') + '.sha256'));
+  for (const u of [
+    bad('v0.0.9/../../../../evil/x/raw/main/a.apk.sha256'), bad('v1/%2e%2e/a.apk.sha256'), bad('v1/%2F/a.apk.sha256'), bad('../a.apk.sha256'), bad('v1/..'), bad('v1/..apk.sha256'),
+    bad('v1/a\\b.apk.sha256'), bad('v1/a.apk'), dl('0.0.8') + '.sha256\n',
+  ]) assert.ok(!SHA256_RE.test(u), u);
+});
+t('owner is pinned to the owner in the release html_url', () => {
+  assert.equal(U()!.owner, 'example-owner');
+  // asset from another owner's pantry-chef repo
+  assert.equal(P({ assets: [{ name: 'x.apk', browser_download_url: GH + 'Evil/pantry-chef/releases/download/v0.0.8/x.apk' }] }), null);
+  assert.equal(P({ assets: [{ name: 'x.apk', browser_download_url: GH + 'example-owner2/pantry-chef/releases/download/v0.0.8/x.apk' }] }), null);
+  // owner comparison is case-insensitive (GitHub logins are)
+  assert.ok(P({ html_url: 'https://github.com/EXAMPLE-OWNER/pantry-chef/releases/tag/v0.0.8' }));
+  // missing / foreign / malformed html_url fails closed
+  for (const h of [undefined, '', 'https://evil.example/Example-Owner/pantry-chef/releases/tag/v0.0.8', GH + 'Example-Owner/other/releases/tag/v0.0.8', GH + 'Example-Owner/pantry-chef/releases/tag/../../x', 42])
+    assert.equal(P({ html_url: h }), null, String(h));
+});
+t('traversal asset URL is not a release even with a valid hash', () => {
+  assert.equal(P({ assets: [{ name: 'a.apk', browser_download_url: bad('v0.0.9/../../../../evil/x/raw/main/a.apk') }] }), null);
+  assert.equal(P({ assets: [{ name: 'a.apk', browser_download_url: bad('v1/%2e%2e/a.apk') }] }), null);
+});
+t('cache: owner must be present and match the URL owner', () => {
+  const ok = U()!; assert.ok(validCached(JSON.parse(JSON.stringify(ok)), DOWNLOAD_RE));
+  const { owner, ...noOwner } = ok; assert.equal(validCached(noOwner, DOWNLOAD_RE), null);
+  assert.equal(validCached({ ...ok, owner: 'evil' }, DOWNLOAD_RE), null);
+  assert.equal(validCached({ ...ok, apkUrl: bad('v0.0.8/../../../../evil/x/raw/main/a.apk') }, DOWNLOAD_RE), null);
+});
 // ---- download -> hash -> pin -> install flow, with stubbed natives ----
 const bytes = Buffer.from('fixture apk bytes');
 const GOOD = createHash('sha256').update(bytes).digest('hex');
@@ -92,7 +132,7 @@ function mk(over: Partial<InstallDeps> & { content?: Buffer } = {}) {
   };
   return { deps, calls, logs, files };
 }
-const info = (sha256 = GOOD, apkUrl = dl('0.0.9')) => ({ apkUrl, sha256 });
+const info = (sha256 = GOOD, apkUrl = dl('0.0.9'), owner = 'example-owner') => ({ apkUrl, sha256, owner });
 (async () => {
   await ta('match: installer is reached and the file is kept', async () => { const m = mk(); const r = await downloadVerifyInstall(info(), m.deps, POLICY); assert.deepEqual(r, { ok: true }); assert.deepEqual(m.calls, ['cleanup', 'download', 'hash', 'archive', 'install']); assert.ok(m.files.has('/c/update-1.apk')); assert.ok(m.logs.includes('apk_hash_ok')); });
   await ta('a non-normalized (uppercase) hash is refused before any download', async () => { const m = mk(); assert.equal((await downloadVerifyInstall({ apkUrl: dl('0.0.9'), sha256: GOOD.toUpperCase() }, m.deps, POLICY)).ok, false); }); // callers pass the normalized (lowercase) hash; uppercase never reaches here
@@ -104,6 +144,7 @@ const info = (sha256 = GOOD, apkUrl = dl('0.0.9')) => ({ apkUrl, sha256 });
   await ta('hashing fails (partial file): deleted, no install', async () => { const m = mk({ sha256File: async () => { throw new Error('io'); } }); const r = await downloadVerifyInstall(info(), m.deps, POLICY); assert.equal(r.ok === false && r.kind, 'download'); assert.equal(m.files.size, 0); assert.ok(!m.calls.includes('install')); });
   await ta('installer failure: file deleted, installer message', async () => { const m = mk({ installApk: async () => { throw new Error('x'); } }); const r = await downloadVerifyInstall(info(), m.deps, POLICY); assert.equal(r.ok === false && r.kind, 'installer'); assert.equal(m.files.size, 0); });
   await ta('refuses without a valid hash or with a foreign url: nothing is downloaded', async () => { for (const i of [info('abc'), info(''), info(null as any), info(GOOD, 'https://evil.example/x.apk'), info(GOOD, 'https://example.here.now/a.apk'), info(GOOD, dl('0.0.9') + '.sha256')]) { const m = mk(); const r = await downloadVerifyInstall(i, m.deps, POLICY); assert.deepEqual(r, { ok: false, kind: 'unverified', message: MSG_UNVERIFIED }); assert.deepEqual(m.calls, []); } });
+  await ta('download refuses when the URL owner differs from the pinned owner (or owner missing)', async () => { for (const o of ['evil', '', 'Example-Owner', undefined as any]) { const m = mk(); const r = await downloadVerifyInstall({ apkUrl: dl('0.0.9'), sha256: GOOD, owner: o }, m.deps, POLICY); assert.equal(r.ok, false, String(o)); assert.deepEqual(m.calls, []); } });
   await ta('phases are reported in order', async () => { const m = mk(); const ph: string[] = []; await downloadVerifyInstall(info(), m.deps, POLICY, p => ph.push(p)); assert.deepEqual(ph, ['downloading', 'verifying']); });
   console.log('update tests: ' + n + ' passed');
 })();

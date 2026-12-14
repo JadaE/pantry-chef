@@ -1,3 +1,4 @@
+import { downloadOwner } from './config';
 // Pure helpers for verifying a downloaded update APK (no React Native imports, so tests run them with tsx).
 // Design (JC-37 / JC-421): the release must publish a sha256; the app downloads the APK itself, hashes the bytes on the phone,
 // compares, checks the package name and signing certificate, and only then hands the local file to Android's installer.
@@ -60,15 +61,16 @@ export type InstallDeps = {
   deleteFile(path: string): Promise<void> | void;
   log?(event: string, detail?: string): void;
 };
-export type InstallPolicy = { downloadRe: RegExp; packageName: string; signerPins: string[] };
+export type UrlAllow = { test(url: string): boolean };
+export type InstallPolicy = { downloadRe: UrlAllow; packageName: string; signerPins: string[] };
 export type InstallResult = { ok: true } | { ok: false; kind: 'unverified' | 'security' | 'download' | 'installer'; message: string };
 
 /** Download -> hash -> package/cert pin -> installer. The file is deleted on any failure before the installer is launched. */
 export async function downloadVerifyInstall(
-  info: { apkUrl: string; sha256: string }, deps: InstallDeps, policy: InstallPolicy, onPhase?: (p: 'downloading' | 'verifying') => void,
+  info: { apkUrl: string; sha256: string; owner: string }, deps: InstallDeps, policy: InstallPolicy, onPhase?: (p: 'downloading' | 'verifying') => void,
 ): Promise<InstallResult> {
   const log = (e: string, d?: string) => { try { deps.log?.(e, d); } catch {} };
-  if (!policy.downloadRe.test(info.apkUrl) || !SHA256_HEX_RE.test(String(info.sha256 ?? ''))) { log('apk_hash_missing'); return { ok: false, kind: 'unverified', message: MSG_UNVERIFIED }; }
+  if (!policy.downloadRe.test(info.apkUrl) || downloadOwner(info.apkUrl) !== String(info.owner ?? '') || !SHA256_HEX_RE.test(String(info.sha256 ?? ''))) { log('apk_hash_missing'); return { ok: false, kind: 'unverified', message: MSG_UNVERIFIED }; }
   let path: string | null = null;
   const drop = async () => { if (path) { try { await deps.deleteFile(path); } catch {} } };
   try {
