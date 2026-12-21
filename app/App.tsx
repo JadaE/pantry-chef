@@ -6,20 +6,17 @@ import type { DB, Item, RecipeDetail } from './src/types';
 import type { Draft } from './src/drafts';
 import { draftToItem, draftFromName } from './src/drafts';
 import { downloadPhoto } from './src/photos';
-import ReceiptScan from './src/screens/ReceiptScan';
-import BarcodeScan from './src/screens/BarcodeScan';
 import ImportReview from './src/screens/ImportReview';
 import Shopping from './src/screens/Shopping';
-import { loadDB, saveDB, flushDB } from './src/store';
+import { loadDB, saveDB, flushDB, subscribeSaveError, retrySave, dismissSaveError } from './src/store';
 import { deletePhoto } from './src/photos';
 import { checkForUpdate, dismiss, dismissed, openDownload, UpdateInfo } from './src/update';
 import { C } from './src/theme';
 import Pantry from './src/screens/Pantry';
 import ItemEditor from './src/screens/ItemEditor';
-import LabelScan, { LabelResult, LabelTarget } from './src/screens/LabelScan';
+import type { LabelResult, LabelTarget } from './src/screens/LabelScan';
 import Recipes from './src/screens/Recipes';
 import RecipeView from './src/screens/RecipeView';
-import Cooking from './src/screens/Cooking';
 import TimerStrip from './src/screens/TimerStrip';
 import { initNotifications, pruneTimers } from './src/timers';
 import { syncUseSoonReminder, isUseSoonNotification } from './src/reminderSchedule';
@@ -29,7 +26,20 @@ import Saved from './src/screens/Saved';
 import About from './src/screens/About';
 import Household from './src/screens/Household';
 import Today from './src/screens/Today';
-import LogFood from './src/screens/LogFood';
+
+// Lazily require camera & speech screens on first use so cold start doesn't evaluate expo-camera / expo-speech modules.
+function lazyScreen<P extends object>(load: () => { default: React.ComponentType<P> }): React.ComponentType<P> {
+  let Comp: React.ComponentType<P> | null = null;
+  return function LazyScreen(props: P) {
+    if (!Comp) Comp = load().default;
+    return <Comp {...props} />;
+  };
+}
+const ReceiptScan = lazyScreen<React.ComponentProps<typeof import('./src/screens/ReceiptScan').default>>(() => require('./src/screens/ReceiptScan'));
+const BarcodeScan = lazyScreen<React.ComponentProps<typeof import('./src/screens/BarcodeScan').default>>(() => require('./src/screens/BarcodeScan'));
+const LabelScan = lazyScreen<React.ComponentProps<typeof import('./src/screens/LabelScan').default>>(() => require('./src/screens/LabelScan'));
+const LogFood = lazyScreen<React.ComponentProps<typeof import('./src/screens/LogFood').default>>(() => require('./src/screens/LogFood'));
+const Cooking = lazyScreen<React.ComponentProps<typeof import('./src/screens/Cooking').default>>(() => require('./src/screens/Cooking'));
 
 // v0.0.6: Saved moved to a ⭐ button on Recipes, About to an ⓘ button on Pantry (both open as full-screen pages).
 type Tab = 'pantry' | 'recipes' | 'shop' | 'today' | 'people';
@@ -45,6 +55,8 @@ export default function App() {
   const [editing, setEditing] = useState<Item | null | 'new'>(null);
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null);
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [retryingSave, setRetryingSave] = useState(false);
   const [bulk, setBulk] = useState<'receipt' | 'barcode' | 'label' | null>(null);
   const [cooking, setCooking] = useState(false);
   const [logging, setLogging] = useState<null | 'text' | 'scan'>(null);
@@ -61,6 +73,7 @@ export default function App() {
   const dbRef = useRef<DB | null>(null);
 
   useEffect(() => { loadDB().then(d => { dbRef.current = d; setDb(d); }); initNotifications(); }, []);
+  useEffect(() => subscribeSaveError(setSaveErr), []);
   const update = useCallback((f: (d: DB) => DB) => { const cur = dbRef.current; if (!cur) return; const n = f(cur); dbRef.current = n; setDb(n); saveDB(n); }, []);
 
   const openUseSoon = useCallback(() => {
@@ -140,6 +153,30 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="dark" hidden={false} />
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
+        {saveErr && (
+          <View style={s.saveErr} accessibilityRole="alert">
+            <Text style={s.saveErrT} numberOfLines={2}>⚠️ Couldn&apos;t save your changes ({saveErr}).</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Pressable
+                onPress={async () => { setRetryingSave(true); try { await retrySave(); } finally { setRetryingSave(false); } }}
+                disabled={retryingSave}
+                accessibilityRole="button"
+                accessibilityLabel="Retry saving changes"
+                style={s.saveErrBtn}
+              >
+                <Text style={s.saveErrB}>{retryingSave ? 'Retrying…' : 'Retry'}</Text>
+              </Pressable>
+              <Pressable
+                onPress={dismissSaveError}
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss save error"
+                style={[s.saveErrBtn, { marginLeft: 8 }]}
+              >
+                <Text style={[s.saveErrB, { color: '#ffd9d9' }]}>Dismiss</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
         {upd && !editing && !recipe && (
           <View style={s.upd}>
             <Text style={s.updT}>🎉 Pantry Chef {upd.versionName} is available</Text>
@@ -164,7 +201,7 @@ export default function App() {
         </View>
         <View style={s.tabs}>
           {TABS.map(t => (
-            <Pressable key={t.k} onPress={() => { setPage(null); setTab(t.k); }} style={s.tab} accessibilityRole="tab" accessibilityState={{ selected: tab === t.k }}>
+            <Pressable key={t.k} onPress={() => { setPage(null); setTab(t.k); }} style={s.tab} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: tab === t.k }}>
               <Text style={[s.tabI, tab === t.k && { color: C.primary }]}>{t.icon}</Text>
               <Text style={[s.tabL, tab === t.k && { color: C.primary }]}>{t.label}</Text>
             </Pressable>
@@ -205,15 +242,19 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   hidden: { display: 'none' },
   tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.card, paddingBottom: 4 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 8 },
+  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
   tabI: { fontSize: 20, color: C.faint },
   tabL: { fontSize: 10, fontWeight: '700', color: C.faint, marginTop: 2 },
   fab: { position: 'absolute', left: 16, bottom: 16, backgroundColor: C.accent, borderRadius: 999, paddingHorizontal: 20, paddingVertical: 14, elevation: 6, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
   fabT: { color: '#fff', fontWeight: '800', fontSize: 16 },
   pageTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.card },
-  pageBack: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
+  pageBack: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
   pageT: { fontSize: 18, fontWeight: '800', color: C.ink },
   upd: { backgroundColor: C.primary, paddingHorizontal: 16, paddingVertical: 10 },
   updT: { color: '#fff', fontWeight: '700', fontSize: 15, marginBottom: 4 },
   updB: { color: '#fff', fontWeight: '800', fontSize: 15, textDecorationLine: 'underline' },
+  saveErr: { backgroundColor: C.red, paddingHorizontal: 14, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  saveErrT: { color: '#fff', fontWeight: '700', fontSize: 13, flex: 1, marginRight: 8 },
+  saveErrBtn: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
+  saveErrB: { color: '#fff', fontWeight: '800', fontSize: 14, textDecorationLine: 'underline' },
 });

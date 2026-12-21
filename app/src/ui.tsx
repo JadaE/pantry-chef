@@ -3,7 +3,7 @@ import { Pressable, Text, View, StyleSheet, ViewStyle, TextStyle } from 'react-n
 import { C } from './theme';
 export function Chip({ label, on, onPress, onLongPress, color }: { label: string; on?: boolean; onPress?: () => void; onLongPress?: () => void; color?: string }) {
   const c = color || C.primary;
-  return <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityState={{ selected: !!on }} style={({ pressed }) => [s.chip, on && { backgroundColor: c, borderColor: c }, pressed && { opacity: 0.7 }]} hitSlop={4}>
+  return <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on }} style={({ pressed }) => [s.chip, on && { backgroundColor: c, borderColor: c }, pressed && { opacity: 0.7 }]} hitSlop={4}>
     <Text style={[s.chipT, on && { color: '#fff' }]}>{label}</Text></Pressable>;
 }
 export function Btn({ label, onPress, kind = 'primary', style, small, disabled }: { label: string; onPress?: () => void; kind?: 'primary' | 'ghost' | 'danger' | 'soft'; style?: ViewStyle; small?: boolean; disabled?: boolean }) {
@@ -19,19 +19,19 @@ export function Badge({ label, fg, bg, style }: { label: string; fg: string; bg:
   return <View style={[s.badge, { backgroundColor: bg }, style]}><Text style={[s.badgeT, { color: fg }]}>{label}</Text></View>;
 }
 export function IconBtn({ label, onPress, style, textStyle, a11y }: { label: string; onPress: () => void; style?: ViewStyle; textStyle?: TextStyle; a11y: string }) {
-  return <Pressable accessibilityLabel={a11y} onPress={onPress} hitSlop={8} style={({ pressed }) => [s.icon, pressed && { opacity: 0.6 }, style]}><Text style={[{ fontSize: 18, color: C.ink }, textStyle]}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} hitSlop={8} style={({ pressed }) => [s.icon, pressed && { opacity: 0.6 }, style]}><Text style={[{ fontSize: 18, color: C.ink }, textStyle]}>{label}</Text></Pressable>;
 }
 export const Card = ({ children, style }: { children: React.ReactNode; style?: ViewStyle }) => <View style={[s.card, style]}>{children}</View>;
 export const Label = ({ children }: { children: React.ReactNode }) => <Text style={s.label}>{children}</Text>;
 const s: any = StyleSheet.create({
-  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, marginRight: 6, marginBottom: 6 },
+  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, marginRight: 6, marginBottom: 6 },
   chipT: { fontSize: 14, color: C.ink, fontWeight: '600' },
   btn: { minHeight: 48, paddingVertical: 13, paddingHorizontal: 18, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  btnSmall: { minHeight: 36, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10 },
+  btnSmall: { minHeight: 44, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10 },
   btnT: { fontSize: 16, fontWeight: '700' },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, alignSelf: 'flex-start' },
   badgeT: { fontSize: 12, fontWeight: '700' },
-  icon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
   card: { backgroundColor: C.card, borderRadius: 18, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: C.line },
   label: { fontSize: 13, fontWeight: '700', color: C.sub, marginTop: 14, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 },
 });

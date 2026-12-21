@@ -2,7 +2,11 @@
 import type { NutrientAmount, NutritionFacts } from './types';
 import { VERSION_NAME } from './version';
 import { matchGrocery } from './groceries';
+import { fetchJSON, mapWithConcurrency, type CacheBackend } from './net';
+
 export const OFF_UA = `PantryChef/${VERSION_NAME} (Android)`; // generic on purpose: no URL, slug or contact
+export const OFF_CACHE_TTL_MS = 30 * 86400000; // 30 days
+export const OFF_SCAN_CONCURRENCY = 3;
 const FIELDS = 'code,product_name,product_name_en,generic_name,brands,quantity,categories_tags,image_front_small_url,image_front_url,image_url,nutriments,serving_size,serving_quantity,ingredients_text,ingredients_text_en';
 
 export type OffProduct = { barcode: string; name: string; brand: string | null; category: string; imageUrl: string | null; quantity: string | null; nutrition: NutritionFacts | null; ingredientsText: string | null; recipeName?: string };
@@ -51,15 +55,33 @@ export function parseOff(code: string, p: any): OffProduct {
     ingredientsText: p.ingredients_text_en || p.ingredients_text || null, recipeName: m && m.score >= 0.9 && m.g.cat === category ? m.g.name : undefined,
   };
 }
-/** null = not in the database; throws on network errors */
-export async function lookupBarcode(code: string): Promise<OffProduct | null> {
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
-  try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`, { headers: { 'User-Agent': OFF_UA, Accept: 'application/json' }, signal: ctl.signal });
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error('Open Food Facts returned ' + r.status);
-    const j = await r.json();
-    if (j.status !== 1 || !j.product) return null;
-    return parseOff(code, j.product);
-  } finally { clearTimeout(tm); }
+
+/** null = not in the database; throws on network errors. Uses a 30-day cache via fetchJSON. */
+export async function lookupBarcode(
+  code: string,
+  opts?: { signal?: AbortSignal; cache?: CacheBackend | null; fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<OffProduct | null> {
+  return fetchJSON<OffProduct | null>(
+    `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`,
+    {
+      timeoutMs: opts?.timeoutMs ?? 12000,
+      ttlMs: OFF_CACHE_TTL_MS,
+      cacheKey: 'off:' + code,
+      allow404: true,
+      headers: { 'User-Agent': OFF_UA, Accept: 'application/json' },
+      signal: opts?.signal,
+      cache: opts?.cache,
+      fetchImpl: opts?.fetchImpl,
+      transform: j => (j && j.status === 1 && j.product ? parseOff(code, j.product) : null),
+    },
+  );
+}
+
+/** Look up multiple barcodes with capped concurrency (default 3) and 30-day caching. */
+export async function lookupBarcodes(
+  codes: readonly string[],
+  concurrency = OFF_SCAN_CONCURRENCY,
+  opts?: { signal?: AbortSignal; cache?: CacheBackend | null; fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<(OffProduct | null)[]> {
+  return mapWithConcurrency(codes, concurrency, code => lookupBarcode(code, opts));
 }

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Switch, Alert } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Switch, Alert, Share, Modal, TextInput } from 'react-native';
+import * as FileSystem from 'expo-file-system';
 import type { DB } from '../types';
 import { VERSION_NAME, VERSION_CODE } from '../version';
 import { checkForUpdate, openDownload, UpdateInfo } from '../update';
-import { clearCaches } from '../store';
+import { clearCaches, flushDB, loadAllArchivedIntake, restoreArchivedIntake } from '../store';
+import { exportBackupJSON, parseBackupJSON } from '../backup';
 import { estimateExpiry } from '../groceries';
 import { todayISO, isValidISO } from '../logic';
 import { C } from '../theme';
@@ -17,6 +19,80 @@ export default function About({ db, update, onUpdateFound }: { db: DB; update: (
   const [msg, setMsg] = useState<string | null>(null);
   const [found, setFound] = useState<UpdateInfo | null>(null);
   const [timeOpen, setTimeOpen] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importErr, setImportErr] = useState<string | null>(null);
+  const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
+
+  const exportBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const archived = await loadAllArchivedIntake();
+      const json = exportBackupJSON(db, archived);
+      let savedPath: string | null = null;
+      const dir = (FileSystem as any).documentDirectory as string | null | undefined;
+      if (dir) {
+        try {
+          const path = `${dir}pantry-chef-backup-${todayISO()}.json`;
+          await FileSystem.writeAsStringAsync(path, json);
+          savedPath = path;
+          setLastBackupPath(path);
+        } catch {}
+      }
+      await Share.share({ title: 'Pantry Chef backup', message: json });
+      if (savedPath) Alert.alert('Backup exported', 'Backup JSON was shared and also saved locally on this device.');
+    } catch (e: any) {
+      Alert.alert("Couldn't export backup", String(e?.message || e));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const loadLocalBackup = async () => {
+    if (!lastBackupPath) return;
+    try {
+      const txt = await FileSystem.readAsStringAsync(lastBackupPath);
+      setImportText(txt);
+      setImportErr(null);
+    } catch {
+      setImportErr("Couldn't read the local backup file.");
+    }
+  };
+
+  const confirmImport = () => {
+    const parsed = parseBackupJSON(importText);
+    if (!parsed.ok) {
+      setImportErr(parsed.error);
+      return;
+    }
+    setImportErr(null);
+    const archivedCount = Object.values(parsed.archivedIntake).reduce((n, rows) => n + rows.length, 0);
+    const summary = `${parsed.db.items.length} pantry item${parsed.db.items.length === 1 ? '' : 's'}, ${parsed.db.intake.length} recent intake entr${parsed.db.intake.length === 1 ? 'y' : 'ies'}${archivedCount ? ` (+ ${archivedCount} archived)` : ''}, and ${parsed.db.profiles.length} ${parsed.db.profiles.length === 1 ? 'person' : 'people'}.`;
+    Alert.alert(
+      'Restore backup?',
+      `This will replace your current data with: ${summary}`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Restore',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await restoreArchivedIntake(parsed.archivedIntake);
+              update(() => parsed.db);
+              await flushDB();
+              setImportOpen(false);
+              setImportText('');
+              Alert.alert('Backup restored', 'Your data has been restored.');
+            } catch (e: any) {
+              Alert.alert("Couldn't restore backup", String(e?.message || e));
+            }
+          },
+        },
+      ],
+    );
+  };
   const check = async () => {
     setBusy(true); setMsg(null);
     try {
@@ -90,6 +166,38 @@ export default function About({ db, update, onUpdateFound }: { db: DB; update: (
       <Label>Ingredient warnings</Label>
       <FlagSettings settings={db.settings} setS={setS} />
 
+      <Label>Backup & restore</Label>
+      <Card>
+        <Text style={s.body}>Export a JSON copy of your pantry, people, recipes, settings and food log (including archived months) so you can move phones or restore later.</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }}>
+          <Btn label={backupBusy ? 'Exporting…' : 'Export backup'} kind="soft" small disabled={backupBusy} onPress={exportBackup} style={{ marginRight: 8, marginBottom: 8 }} />
+          <Btn label="Import backup" kind="ghost" small onPress={() => { setImportErr(null); setImportOpen(true); }} style={{ marginBottom: 8 }} />
+        </View>
+      </Card>
+      <Modal visible={importOpen} transparent animationType="slide" onRequestClose={() => setImportOpen(false)}>
+        <View style={s.modalBack}>
+          <View style={s.modalBox}>
+            <Text style={s.modalTitle}>Import backup</Text>
+            <Text style={s.body}>Paste your Pantry Chef backup JSON below. Importing replaces your current data.</Text>
+            {lastBackupPath && <Btn label="Load last exported backup" kind="soft" small onPress={loadLocalBackup} style={{ alignSelf: 'flex-start', marginBottom: 8 }} />}
+            <TextInput
+              value={importText}
+              onChangeText={t => { setImportText(t); setImportErr(null); }}
+              placeholder='{"format":"pantry-chef-backup",...}'
+              placeholderTextColor={C.faint}
+              multiline
+              style={s.modalInput}
+              accessibilityLabel="Backup JSON text"
+            />
+            {importErr && <Text style={s.modalErr}>{importErr}</Text>}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
+              <Btn label="Cancel" kind="ghost" small onPress={() => setImportOpen(false)} />
+              <Btn label="Validate & restore" small onPress={confirmImport} disabled={!importText.trim()} />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Label>Privacy</Label>
       <Card>
         <Text style={s.body}>Your pantry, photos and notes stay on this phone. No account, no ads, no tracking.</Text>
@@ -109,4 +217,9 @@ const s = StyleSheet.create({
   notes: { fontSize: 14, color: C.sub, marginTop: 8, textAlign: 'center' },
   body: { fontSize: 14, color: C.ink, lineHeight: 21, marginBottom: 8 },
   small: { fontSize: 12, color: C.faint, marginTop: 10, textAlign: 'center' },
+  modalBack: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 16 },
+  modalBox: { backgroundColor: C.bg, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: C.line },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: C.ink, marginBottom: 6 },
+  modalInput: { minHeight: 140, maxHeight: 240, backgroundColor: C.card, borderRadius: 12, borderWidth: 1, borderColor: C.line, padding: 10, fontSize: 13, color: C.ink, textAlignVertical: 'top' },
+  modalErr: { color: C.red, fontSize: 13, fontWeight: '700', marginTop: 8 },
 });

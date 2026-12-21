@@ -7,7 +7,6 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { DB, Item, Meal, NutritionFacts } from '../types';
 import { atFor, computePart, confirmLine, dayOf, lowerPantry, makeEntries, mealForHour, MEAL_ICON, parseLog, preLogWarnings, recentItems, servingsText, Amount, Computed, LogPart, PreWarning } from '../intake';
 import { lookupBarcode } from '../off';
-import { cacheGet, cacheSet } from '../store';
 import { draftFromName, draftToItem } from '../drafts';
 import { addDays, todayISO } from '../logic';
 import { abortListening, startListening, stopListening, useSpeechEvent, voiceAvailable, voiceErrorText } from '../speech';
@@ -19,7 +18,6 @@ type Props = { db: DB; update: (f: (d: DB) => DB) => void; onClose: () => void; 
 const toast = (m: string) => { try { ToastAndroid.show(m, ToastAndroid.SHORT); } catch {} };
 const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const DAY = 86400000;
 const validCode = (c: string) => /^\d{8}$|^\d{12,14}$/.test(c);
 const QUICK = [0.5, 1, 1.5, 2];
 
@@ -110,8 +108,7 @@ export default function LogFood({ db, update, onClose: closeNow, startScan, back
     if (have) return apply(have);
     setScanMsg(`Looking up ${code}…`);
     try {
-      let p = await cacheGet<any>('off:' + code, 30 * DAY);
-      if (p === undefined) { p = await lookupBarcode(code); await cacheSet('off:' + code, p); }
+      const p = await lookupBarcode(code);
       if (!p) { setScanMsg(`${code} isn't in Open Food Facts. Type what it is instead.`); return; }
       const it = draftToItem({ ...draftFromName(p.name || 'Scanned product', 'barcode', { barcode: code, brand: p.brand, nutrition: p.nutrition, ingredientsText: p.ingredientsText }) }, null);
       setExtra(x => [it, ...x.filter(y => y.barcode !== code)]); apply(it);

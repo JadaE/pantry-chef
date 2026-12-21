@@ -35,16 +35,16 @@ export default function Pantry({ db, onOpen, onAdd, onReceipt, onBarcode, onLabe
         </View>
         <Text style={s.heroSub}>{sum.total === 0 ? 'Nothing tracked yet' : `${sum.total} item${sum.total === 1 ? '' : 's'}`}</Text>
         {(sum.expired > 0 || sum.soon > 0) && (
-          <Pressable onPress={() => setFilter('attention')} style={s.alert}>
+          <Pressable onPress={() => setFilter('attention')} style={s.alert} accessibilityRole="button" accessibilityLabel="Show items expiring soon or expired">
             {sum.expired > 0 && <Badge label={`${sum.expired} expired`} fg="#fff" bg={C.red} style={{ marginRight: 6 }} />}
             {sum.soon > 0 && <Badge label={`${sum.soon} expiring within ${soon} days`} fg="#fff" bg={C.orange} />}
           </Pressable>
         )}
       </View>
       <View style={s.bulk}>
-        <Pressable onPress={onReceipt} style={({ pressed }) => [s.bulkB, pressed && { opacity: 0.7 }]} accessibilityLabel="Scan a receipt"><Text style={s.bulkI}>🧾</Text><Text style={s.bulkT}>Receipt</Text></Pressable>
-        <Pressable onPress={onBarcode} style={({ pressed }) => [s.bulkB, { marginLeft: 10 }, pressed && { opacity: 0.7 }]} accessibilityLabel="Scan barcodes"><Text style={s.bulkI}>▦</Text><Text style={s.bulkT}>Barcodes</Text></Pressable>
-        <Pressable onPress={onLabel} style={({ pressed }) => [s.bulkB, { marginLeft: 10 }, pressed && { opacity: 0.7 }]} accessibilityLabel="Scan a nutrition label"><Text style={s.bulkI}>🏷️</Text><Text style={s.bulkT}>Label</Text></Pressable>
+        <Pressable onPress={onReceipt} style={({ pressed }) => [s.bulkB, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel="Scan a receipt"><Text style={s.bulkI}>🧾</Text><Text style={s.bulkT}>Receipt</Text></Pressable>
+        <Pressable onPress={onBarcode} style={({ pressed }) => [s.bulkB, { marginLeft: 10 }, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel="Scan barcodes"><Text style={s.bulkI}>▦</Text><Text style={s.bulkT}>Barcodes</Text></Pressable>
+        <Pressable onPress={onLabel} style={({ pressed }) => [s.bulkB, { marginLeft: 10 }, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel="Scan a nutrition label"><Text style={s.bulkI}>🏷️</Text><Text style={s.bulkT}>Label</Text></Pressable>
       </View>
       <TextInput value={q} onChangeText={setQ} placeholder="Search items or notes" placeholderTextColor={C.faint} style={s.search} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
@@ -54,7 +54,7 @@ export default function Pantry({ db, onOpen, onAdd, onReceipt, onBarcode, onLabe
         <Chip label="All categories" on={!cat} onPress={() => setCat(null)} color={C.accent} />
         {usedCats.map(c => <Chip key={c} label={`${CAT_EMOJI[c] || ''} ${c}`} on={cat === c} onPress={() => setCat(cat === c ? null : c)} color={C.accent} />)}
       </ScrollView>}
-      <View style={s.sortRow}><Text style={s.sortL}>Sort</Text>{SORTS.map(o => <Pressable key={o.k} onPress={() => setSort(o.k)} hitSlop={6}><Text style={[s.sortO, sort === o.k && s.sortOn]}>{o.label}</Text></Pressable>)}</View>
+      <View style={s.sortRow}><Text style={s.sortL}>Sort</Text>{SORTS.map(o => <Pressable key={o.k} onPress={() => setSort(o.k)} style={s.sortB} accessibilityRole="button" accessibilityLabel={`Sort by ${o.label}`} accessibilityState={{ selected: sort === o.k }}><Text style={[s.sortO, sort === o.k && s.sortOn]}>{o.label}</Text></Pressable>)}</View>
     </View>
   );
 
@@ -73,7 +73,7 @@ export default function Pantry({ db, onOpen, onAdd, onReceipt, onBarcode, onLabe
         </View>}
         renderItem={({ item }) => <Row it={item} soon={soon} flags={db.settings} people={db.profiles} onPress={() => onOpen(item)} />}
       />
-      <Pressable onPress={onAdd} style={({ pressed }) => [s.fab, pressed && { opacity: 0.8 }]} accessibilityLabel="Add item"><Text style={s.fabT}>＋ Add item</Text></Pressable>
+      <Pressable onPress={onAdd} style={({ pressed }) => [s.fab, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel="Add item"><Text style={s.fabT}>＋ Add item</Text></Pressable>
     </View>
   );
 }
@@ -115,9 +115,10 @@ const s = StyleSheet.create({
   heroSub: { fontSize: 15, color: C.sub, marginTop: 2 },
   alert: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 },
   search: { backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: C.ink },
-  sortRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 10 },
-  sortL: { color: C.faint, fontSize: 13, marginRight: 10 },
-  sortO: { color: C.sub, fontSize: 14, marginRight: 14, fontWeight: '600' },
+  sortRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 2, marginBottom: 6 },
+  sortL: { color: C.faint, fontSize: 13, marginRight: 6 },
+  sortB: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
+  sortO: { color: C.sub, fontSize: 14, fontWeight: '600' },
   sortOn: { color: C.primary, textDecorationLine: 'underline' },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderRadius: 16, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: C.line, borderLeftWidth: 5 },
   thumb: { width: 56, height: 56, borderRadius: 12 },
