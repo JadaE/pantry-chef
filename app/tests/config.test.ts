@@ -2,14 +2,17 @@
 import assert from 'node:assert/strict';
 import { UPDATE_URL, DOWNLOAD_RE, UPDATE_REPO_ID } from '../src/config';
 import { OFF_UA } from '../src/off';
+import { VERSION_NAME } from '../src/version';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 assert.ok(Number.isInteger(UPDATE_REPO_ID) && UPDATE_REPO_ID > 0);
 assert.equal(UPDATE_URL, `https://api.github.com/repositories/${UPDATE_REPO_ID}/releases/latest`);
 assert.ok(DOWNLOAD_RE.test('https://github.com/Owner-1/pantry-chef/releases/download/v0.0.8/PantryChef-v0.0.8.apk') && !DOWNLOAD_RE.test('https://example.com/pantry-chef/releases/download/v1/a.apk'));
-assert.equal(OFF_UA, 'PantryChef/0.0.8 (Android)'); // generic: no URL, slug or contact (also catches a stale version string)
+assert.equal(OFF_UA, `PantryChef/${VERSION_NAME} (Android)`); // generic: no URL, slug or contact (also catches a stale version string)
 assert.ok(!/https?:|here\.now|\.com/.test(OFF_UA));
 const root = join(__dirname, '..');
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+assert.equal(pkg.version, VERSION_NAME, 'package.json version must stay in sync with src/version.ts');
 const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? (['node_modules', 'android', 'tests'].includes(f) ? [] : walk(p)) : /\.(tsx?|jsx?|json)$/.test(f) ? [p] : []; });
 const code = [...walk(join(root, 'src')), ...walk(join(root, 'modules')), join(root, 'App.tsx')];
 const src = (f: string) => readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '');
@@ -20,4 +23,4 @@ assert.deepEqual(bad, [], 'app code must not import deploy config: ' + bad.join(
 const hn = code.filter(f => /here\.now|(?<!api\.)github\.com\/(?!\[)[A-Za-z0-9-]+\/|api\.github\.com\/repos\//i.test(readFileSync(f, 'utf8')));
 assert.deepEqual(hn, [], 'app code must not name the old private site or a GitHub account (use the repo id): ' + hn.join(', '));
 assert.ok(!existsSync(join(root, 'src/generated/appconfig.json')), 'src/generated/appconfig.json must not exist (v0.0.7+)');
-console.log('config tests: 7 passed');
+console.log('config tests: 8 passed');

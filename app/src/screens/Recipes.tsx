@@ -90,9 +90,9 @@ export default function Recipes({ db, update, onOpen, active, onSaved }: Props) 
         <Text style={s.who}>Who's eating?</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {db.profiles.map(p => { const on = eating.some(e => e.id === p.id); return (
-            <Pressable key={p.id} onPress={() => toggleEater(p.id)} style={[s.eat, on && s.eatOn]} accessibilityState={{ selected: on }}>
+            <Pressable key={p.id} onPress={() => toggleEater(p.id)} style={[s.eat, on && s.eatOn]} accessibilityRole="button" accessibilityLabel={p.name} accessibilityState={{ selected: on }}>
               <Text style={[s.eatT, on && { color: '#fff' }]}>{on ? '✓ ' : ''}{p.guest ? '🧳 ' : ''}{p.name}</Text></Pressable>); })}
-          {db.eatingIds && <Pressable onPress={() => update(d => ({ ...d, eatingIds: null }))} style={s.eat}><Text style={[s.eatT, { color: C.primary }]}>↺ Household</Text></Pressable>}
+          {db.eatingIds && <Pressable onPress={() => update(d => ({ ...d, eatingIds: null }))} style={s.eat} accessibilityRole="button" accessibilityLabel="Reset to household"><Text style={[s.eatT, { color: C.primary }]}>↺ Household</Text></Pressable>}
         </View>
       </View>}
       {blocked.size > 0 && <Text style={s.note}>🚫 Skipped {blocked.size} recipe{blocked.size === 1 ? '' : 's'} with something {eating.length === 1 ? eating[0].name : 'someone eating'} can't have or doesn't like.</Text>}
@@ -103,7 +103,7 @@ export default function Recipes({ db, update, onOpen, active, onSaved }: Props) 
           {order.slice().sort().map(c => <Chip key={c} label={`${CAT_EMOJI[c] || '🍽️'} ${c}`} on={!prefs.hiddenCats.includes(c)} color={C.accent}
             onPress={() => setPrefs({ hiddenCats: toggleCat(order, prefs.hiddenCats, c) })} onLongPress={() => setPrefs({ hiddenCats: onlyCat(order, c) })} />)}
         </ScrollView>
-        <View style={s.sortRow}><Text style={s.sortL}>Sort</Text>{RECIPE_SORTS.map(o => <Pressable key={o.k} onPress={() => setPrefs({ sort: o.k as RecipeSort })} hitSlop={6} accessibilityRole="button" accessibilityState={{ selected: prefs.sort === o.k }}><Text style={[s.sortO, prefs.sort === o.k && s.sortOn]}>{o.label}</Text></Pressable>)}</View>
+        <View style={s.sortRow}><Text style={s.sortL}>Sort</Text>{RECIPE_SORTS.map(o => <Pressable key={o.k} onPress={() => setPrefs({ sort: o.k as RecipeSort })} style={s.sortB} accessibilityRole="button" accessibilityLabel={`Sort by ${o.label}`} accessibilityState={{ selected: prefs.sort === o.k }}><Text style={[s.sortO, prefs.sort === o.k && s.sortOn]}>{o.label}</Text></Pressable>)}</View>
       </>}
       {db.dismissedRecipes.length > 0 && <Pressable onPress={() => update(d => ({ ...d, dismissedRecipes: [] }))}><Text style={s.link}>Show {db.dismissedRecipes.length} hidden recipe{db.dismissedRecipes.length === 1 ? '' : 's'} again</Text></Pressable>}
     </View>
@@ -132,7 +132,7 @@ export default function Recipes({ db, update, onOpen, active, onSaved }: Props) 
             <View style={{ padding: 14 }}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
                 <Text style={s.name} numberOfLines={2}>{p.name}</Text>
-                {d && <Pressable onPress={() => toggleMark(d)} hitSlop={10} accessibilityLabel="Bookmark"><Text style={{ fontSize: 24, color: isMarked(p.id) ? C.accent : C.faint }}>{isMarked(p.id) ? '★' : '☆'}</Text></Pressable>}
+                {d && <Pressable onPress={() => toggleMark(d)} style={s.markBtn} accessibilityRole="button" accessibilityLabel={isMarked(p.id) ? 'Remove bookmark' : 'Bookmark recipe'} accessibilityState={{ selected: isMarked(p.id) }}><Text style={{ fontSize: 24, color: isMarked(p.id) ? C.accent : C.faint }}>{isMarked(p.id) ? '★' : '☆'}</Text></Pressable>}
               </View>
               {cov ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
                 <Badge label={`Have ${cov.have} of ${cov.total}`} fg={cov.missing === 0 ? '#fff' : C.primary} bg={cov.missing === 0 ? C.primary : C.primarySoft} />
@@ -152,14 +152,16 @@ const s = StyleSheet.create({
   starI: { fontSize: 22 },
   starN: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   starNT: { color: '#fff', fontSize: 11, fontWeight: '800' },
-  sortRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 6 },
-  sortL: { color: C.faint, fontSize: 13, marginRight: 10 },
-  sortO: { color: C.sub, fontSize: 14, marginRight: 14, fontWeight: '600', paddingVertical: 4 },
+  sortRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 2 },
+  sortL: { color: C.faint, fontSize: 13, marginRight: 6 },
+  sortB: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
+  sortO: { color: C.sub, fontSize: 14, fontWeight: '600' },
   sortOn: { color: C.primary, textDecorationLine: 'underline' },
+  markBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   sub: { fontSize: 14, color: C.sub, marginTop: 4, lineHeight: 20, textAlign: 'left' },
   link: { color: C.primary, fontWeight: '700', marginTop: 8 },
   who: { fontSize: 12, fontWeight: '700', color: C.sub, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 },
-  eat: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, marginRight: 6, marginBottom: 6 },
+  eat: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, marginRight: 6, marginBottom: 6 },
   eatOn: { backgroundColor: C.primary, borderColor: C.primary },
   eatT: { fontWeight: '700', color: C.ink, fontSize: 14 },
   note: { fontSize: 13, color: C.red, marginTop: 8 },

@@ -2,14 +2,19 @@
 // dated goals (gentle notes at 80% and 100%). Week view, and a simple total for each goal's date range / the calendar month.
 // Entries: swipe left to edit or delete (or just tap). All data stays on the phone.
 import React, { useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet, Animated, PanResponder, Modal, TextInput, ToastAndroid } from 'react-native';
+import { View, Text, FlatList, Pressable, StyleSheet, Animated, PanResponder, Modal, TextInput, ToastAndroid } from 'react-native';
 import type { DB, IntakeEntry, Meal, Profile } from '../types';
 import { dayOf, dayTotals, fmtQty, limitsOn, MEAL_ICON, monthRange, pctOf, progressFor, Progress, rangeSummary, rescaleEntry, TRACKED, totalsFor, weekDays, whoIs, withNutritionFrom } from '../intake';
 import { addDays, parseISO, todayISO } from '../logic';
 import { draftFromName, draftToItem } from '../drafts';
 import { C } from '../theme';
 import { Btn, Card, Chip, IconBtn } from '../ui';
-import LabelScan, { LabelResult } from './LabelScan';
+import type { LabelResult } from './LabelScan';
+let LazyLabelScan: React.ComponentType<React.ComponentProps<typeof import('./LabelScan').default>> | null = null;
+function getLabelScan() {
+  if (!LazyLabelScan) LazyLabelScan = require('./LabelScan').default;
+  return LazyLabelScan!;
+}
 
 type Props = { db: DB; update: (f: (d: DB) => DB) => void; onLog: () => void };
 const toast = (m: string) => { try { ToastAndroid.show(m, ToastAndroid.SHORT); } catch {} };
@@ -78,45 +83,79 @@ export default function Today({ db, update, onLog }: Props) {
     update(d => ({ ...d, items: have ? d.items.map(x => (x.id === item.id ? item : x)) : [item, ...d.items], intake: d.intake.map(x => (x.id === e.id ? withNutritionFrom(x, item) : x)) }));
     toast(have ? `Saved the label for ${item.name}` : `Saved ${item.name} to your pantry with its label`);
   };
-  if (labelFor) return <LabelScan items={db.items} ctx={{ name: labelFor.label, nutrition: db.items.find(i => i.id === labelFor.itemId)?.nutrition }} onDone={r => applyLabel(labelFor, r)} onClose={() => setLabelFor(null)} />;
+  if (labelFor) {
+    const LabelScanComp = getLabelScan();
+    return <LabelScanComp items={db.items} ctx={{ name: labelFor.label, nutrition: db.items.find(i => i.id === labelFor.itemId)?.nutrition }} onDone={r => applyLabel(labelFor, r)} onClose={() => setLabelFor(null)} />;
+  }
 
   const nav = (k: number) => setDay(d => (view === 'month' ? (() => { const x = parseISO(d)!; return `${new Date(x.getFullYear(), x.getMonth() + k, 1).getFullYear()}-${String(new Date(x.getFullYear(), x.getMonth() + k, 1).getMonth() + 1).padStart(2, '0')}-01`; })() : addDays(d, k * (view === 'week' ? 7 : 1))));
   const title = view === 'day' ? dayLabel(day) : view === 'week' ? `${shortDay(addDays(day, -6))} – ${shortDay(day)}` : (() => { const d = parseISO(day)!; return `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.getMonth()]} ${d.getFullYear()}`; })();
   const isNow = view === 'month' ? day.slice(0, 7) === todayISO().slice(0, 7) : day === todayISO();
 
+  const listHeader = (
+    <View>
+      <Text style={s.h1}>Intake</Text>
+      {(regular.length > 0 || unassigned) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
+          {regular.map(p => <Chip key={p.id} label={p.name} on={pid === p.id} onPress={() => setPid(p.id)} />)}
+          {(unassigned || regular.length === 0) && <Chip label="No person" on={pid == null || !person} onPress={() => setPid(null)} />}
+        </View>
+      )}
+      {regular.length === 0 && <Text style={s.tiny}>Add people on the People tab to keep separate totals and limits.</Text>}
+      <View style={s.seg} accessibilityRole="tablist">
+        {(['day', 'week', 'month'] as const).map(v => (
+          <Pressable
+            key={v}
+            onPress={() => setView(v)}
+            style={[s.segB, view === v && s.segOn]}
+            accessibilityRole="tab"
+            accessibilityLabel={`${cap(v)} view`}
+            accessibilityState={{ selected: view === v }}
+          >
+            <Text style={[s.segT, view === v && { color: '#fff' }]}>{cap(v)}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={s.navRow}>
+        <IconBtn label="‹" a11y="Earlier" onPress={() => nav(-1)} />
+        <Pressable onPress={() => setDay(todayISO())} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }} accessibilityRole="button" accessibilityLabel={`${title}, tap for today`}>
+          <Text style={s.navT}>{title}</Text>
+          {!isNow && <Text style={[s.tiny, { textAlign: 'center' }]}>tap for today</Text>}
+        </Pressable>
+        <IconBtn label="›" a11y="Later" onPress={() => nav(1)} />
+      </View>
+
+      {view === 'day' && (
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline' }}><Text style={s.big}>{totals.calories}</Text><Text style={s.bigU}> cal{cal.limit ? ` of ${cal.limit}` : ''}</Text></View>
+          {cal.limit ? <View style={s.track}><View style={[s.fill, { width: `${Math.min(100, cal.pct ?? 0)}%`, backgroundColor: levelColor(cal.level) }]} /></View> : null}
+          {note(cal) && <Text style={[s.note, { color: levelColor(cal.level), backgroundColor: levelSoft(cal.level) }]}>{note(cal)}</Text>}
+          {prog.filter(p => p.key !== 'calories').map(p => <Bar key={p.key} p={p} />)}
+          {totals.noData > 0 && <Text style={s.nodata}>{totals.noData} {totals.noData === 1 ? 'entry has' : 'entries have'} no nutrition data and {totals.noData === 1 ? "isn't" : "aren't"} counted above.</Text>}
+        </Card>
+      )}
+      {view === 'week' && <WeekView db={db} who={who} base={base} day={day} metric={metric} setMetric={setMetric} onDay={d => { setDay(d); setView('day'); }} />}
+      {view === 'month' && <MonthView db={db} who={who} person={person} base={base} day={day} metric={metric} setMetric={setMetric} />}
+    </View>
+  );
+
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }}>
-        <Text style={s.h1}>Intake</Text>
-        {(regular.length > 0 || unassigned) && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
-            {regular.map(p => <Chip key={p.id} label={p.name} on={pid === p.id} onPress={() => setPid(p.id)} />)}
-            {(unassigned || regular.length === 0) && <Chip label="No person" on={pid == null || !person} onPress={() => setPid(null)} />}
+      <FlatList
+        data={view === 'day' ? list : []}
+        keyExtractor={e => e.id}
+        contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={view === 'day' ? (
+          <View style={{ alignItems: 'center', marginTop: 10 }}>
+            <Text style={s.empty}>Nothing logged {day === todayISO() ? 'today' : 'this day'} yet.</Text>
+            {day === todayISO() && <Btn label="🍽 Log food" onPress={onLog} style={{ marginTop: 12 }} />}
           </View>
-        )}
-        {regular.length === 0 && <Text style={s.tiny}>Add people on the People tab to keep separate totals and limits.</Text>}
-        <View style={s.seg}>{(['day', 'week', 'month'] as const).map(v => <Pressable key={v} onPress={() => { setView(v); }} style={[s.segB, view === v && s.segOn]}><Text style={[s.segT, view === v && { color: '#fff' }]}>{cap(v)}</Text></Pressable>)}</View>
-        <View style={s.navRow}>
-          <IconBtn label="‹" a11y="Earlier" onPress={() => nav(-1)} /><Pressable onPress={() => setDay(view === 'month' ? todayISO() : todayISO())}><Text style={s.navT}>{title}</Text>{!isNow && <Text style={[s.tiny, { textAlign: 'center' }]}>tap for today</Text>}</Pressable><IconBtn label="›" a11y="Later" onPress={() => nav(1)} />
-        </View>
-
-        {view === 'day' && <>
-          <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline' }}><Text style={s.big}>{totals.calories}</Text><Text style={s.bigU}> cal{cal.limit ? ` of ${cal.limit}` : ''}</Text></View>
-            {cal.limit ? <View style={s.track}><View style={[s.fill, { width: `${Math.min(100, cal.pct ?? 0)}%`, backgroundColor: levelColor(cal.level) }]} /></View> : null}
-            {note(cal) && <Text style={[s.note, { color: levelColor(cal.level), backgroundColor: levelSoft(cal.level) }]}>{note(cal)}</Text>}
-            {prog.filter(p => p.key !== 'calories').map(p => <Bar key={p.key} p={p} />)}
-            {totals.noData > 0 && <Text style={s.nodata}>{totals.noData} {totals.noData === 1 ? 'entry has' : 'entries have'} no nutrition data and {totals.noData === 1 ? "isn't" : "aren't"} counted above.</Text>}
-          </Card>
-          {list.length === 0 && <View style={{ alignItems: 'center', marginTop: 10 }}><Text style={s.empty}>Nothing logged {day === todayISO() ? 'today' : 'this day'} yet.</Text>{day === todayISO() && <Btn label="🍽 Log food" onPress={onLog} style={{ marginTop: 12 }} />}</View>}
-          {list.map(e => <Swipe key={e.id} e={e} onOpen={() => setEdit(e)} onDelete={() => remove(e)} onLabel={() => setLabelFor(e)} />)}
-          {list.length > 0 && <Text style={s.tiny}>Swipe an entry left to edit or delete it, or tap it.</Text>}
-        </>}
-
-        {view === 'week' && <WeekView db={db} who={who} base={base} day={day} metric={metric} setMetric={setMetric} onDay={d => { setDay(d); setView('day'); }} />}
-        {view === 'month' && <MonthView db={db} who={who} person={person} base={base} day={day} metric={metric} setMetric={setMetric} />}
-      </ScrollView>
-      {undo && <View style={s.undo}><Text style={s.undoT} numberOfLines={1}>Deleted {undo.label}</Text><Pressable onPress={restore} hitSlop={8}><Text style={s.undoB}>Undo</Text></Pressable></View>}
+        ) : undefined}
+        ListFooterComponent={view === 'day' && list.length > 0 ? <Text style={s.tiny}>Swipe an entry left to edit or delete it, or tap it.</Text> : undefined}
+        renderItem={({ item: e }) => <Swipe e={e} onOpen={() => setEdit(e)} onDelete={() => remove(e)} onLabel={() => setLabelFor(e)} />}
+      />
+      {undo && <View style={s.undo}><Text style={s.undoT} numberOfLines={1}>Deleted {undo.label}</Text><Pressable onPress={restore} hitSlop={8} accessibilityRole="button" accessibilityLabel="Undo delete"><Text style={s.undoB}>Undo</Text></Pressable></View>}
       {edit && <EditSheet e={edit} profiles={db.profiles} onClose={() => setEdit(null)} onSave={save} onDelete={() => remove(edit)} />}
     </View>
   );
@@ -262,7 +301,7 @@ const s = StyleSheet.create({
   tiny: { fontSize: 12, color: C.faint, marginTop: 4 },
   sec: { fontSize: 13, fontWeight: '700', color: C.sub, marginTop: 14, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 },
   seg: { flexDirection: 'row', backgroundColor: C.graySoft, borderRadius: 12, padding: 3, marginTop: 10 },
-  segB: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 10 }, segOn: { backgroundColor: C.primary }, segT: { fontWeight: '800', color: C.ink },
+  segB: { flex: 1, minHeight: 44, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 10 }, segOn: { backgroundColor: C.primary }, segT: { fontWeight: '800', color: C.ink },
   navRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 12 }, navT: { fontSize: 17, fontWeight: '800', color: C.ink, textAlign: 'center' },
   big: { fontSize: 34, fontWeight: '800', color: C.ink }, bigU: { fontSize: 15, fontWeight: '600', color: C.sub },
   barL: { fontSize: 15, fontWeight: '700', color: C.ink }, barV: { fontSize: 13, fontWeight: '700', color: C.sub },

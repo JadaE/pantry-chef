@@ -5,8 +5,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, FlatList, StyleSheet, Pressable, Image, Vibration, ActivityIndicator } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { lookupBarcode, OffProduct } from '../off';
-import { cacheGet, cacheSet } from '../store';
+import { lookupBarcode, OFF_SCAN_CONCURRENCY } from '../off';
+import { createConcurrencyQueue } from '../net';
 import { Draft, ScanEntry, scanAddLabel, scanEntriesToDrafts, scanReady } from '../drafts';
 import { C } from '../theme';
 import { Btn, IconBtn } from '../ui';
@@ -14,8 +14,8 @@ import ImportReview from './ImportReview';
 
 type Entry = ScanEntry;
 type Props = { soonDays: number; onAdd: (ds: Draft[]) => void; onClose: () => void; backRef?: React.MutableRefObject<null | (() => void)> };
-const DAY = 86400000;
 const validCode = (c: string) => /^\d{8}$|^\d{12,14}$/.test(c);
+const scanQueue = createConcurrencyQueue(OFF_SCAN_CONCURRENCY);
 
 export default function BarcodeScan({ soonDays, onAdd, onClose, backRef }: Props) {
   const [perm, requestPerm] = useCameraPermissions();
@@ -39,8 +39,7 @@ export default function BarcodeScan({ soonDays, onAdd, onClose, backRef }: Props
   const look = useCallback(async (code: string) => {
     patch(code, { status: 'looking', err: undefined });
     try {
-      let p = await cacheGet<OffProduct | null>('off:' + code, 30 * DAY);
-      if (p === undefined) { p = await lookupBarcode(code); await cacheSet('off:' + code, p); }
+      const p = await scanQueue.run(() => lookupBarcode(code));
       if (p) patch(code, { status: 'found', product: p, name: p.name }); else patch(code, { status: 'missing' });
     } catch (e: any) { patch(code, { status: 'error', err: String(e?.message || e) }); }
   }, []);
