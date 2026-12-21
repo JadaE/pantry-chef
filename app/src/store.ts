@@ -65,9 +65,16 @@ async function writeNow(db: DB): Promise<boolean> {
 }
 
 export async function loadDB(): Promise<DB> {
+  let db: DB;
   try {
     const s = await AsyncStorage.getItem(KEY);
-    const db = migrate(s ? JSON.parse(s) : null);
+    db = migrate(s ? JSON.parse(s) : null);
+  } catch {
+    return migrate(null);
+  }
+  // Archiving is best-effort: if an archive write fails (e.g. storage full), keep the loaded data untrimmed
+  // instead of falling back to an empty database (which the next save would then persist).
+  try {
     if (db.intake.length > 0) {
       const res = await archiveOldIntake(AsyncStorage, db.intake, DEFAULT_RETENTION_DAYS);
       if (res.archivedCount > 0) {
@@ -76,10 +83,8 @@ export async function loadDB(): Promise<DB> {
         return trimmed;
       }
     }
-    return db;
-  } catch {
-    return migrate(null);
-  }
+  } catch {}
+  return db;
 }
 
 let timer: any = null;
